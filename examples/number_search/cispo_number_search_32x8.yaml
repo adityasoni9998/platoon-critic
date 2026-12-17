@@ -1,0 +1,50 @@
+# platoon's number search with CISPO and no critic: 32 tasks a step, 8 rollouts each (a group baseline), 150 steps.
+# platoon's codeact harness with the environment's number-search prompts; 10 turns of at most 512 tokens a rollout.
+#
+# One Tinker server, the actor's (sampling and training), on port 10613.
+#
+#   uv run platoon train examples/number_search/cispo_number_search_32x8.yaml
+environments:
+  - env: platoon-number-search@1
+    harness: platoon-codeact
+    harness_options:
+      checks: {while_loops: true, interactive_input: true}   # refuse cells with while loops or input()
+    workflow_kwargs: {filter_errors: false}
+
+train:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct
+  lora_rank: 0
+  context_window_length: 32768
+  batch_size: 32
+  num_epochs: null
+  max_training_steps: 150
+  max_staleness: 1
+  loss_fn: cispo
+  loss_fn_config: {clip_low_threshold: 0.0, clip_high_threshold: 5.0}
+  optimizer:                         # full fine-tuning: platoon's default (3e-5) is a LoRA learning rate
+    learning_rate: 1.0e-6
+    beta1: 0.9
+    beta2: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.017
+    grad_clip_norm: 1.0
+  num_minibatches: 1
+  num_microbatches: 1
+  workflow_config:
+    group_size: 8
+    rollout_isolation: process       # as in the critic's run, which needs it
+    rollout_config:
+      max_steps: 10
+      timeout: 300
+      inference_params: {temperature: 1.0, top_p: 1.0, max_completion_tokens: 512}
+
+checkpoint:
+  every: 200
+
+tinker_base_url: http://127.0.0.1:10613
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: number-search
+  trial_name: cispo-32x8
+  wandb: {mode: disabled, project: number-search-miles-tinker}

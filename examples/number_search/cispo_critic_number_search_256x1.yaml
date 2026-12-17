@@ -1,0 +1,76 @@
+# platoon's number search with CISPO and a token critic: 256 tasks a step, one rollout each, 150 steps, the first 15
+# warmups of the critic. Outcome reward (1 for the right number, else 0), credited to each action token by GAE with
+# gamma 1: the actor's lambda adapts to each trajectory's length (VAPO), the critic's value targets use lambda 1
+# (decoupled GAE), and the advantages are whitened over the batch's action tokens. The same environment, harness and
+# actor as cispo_number_search_32x8.yaml.
+#
+# Two Tinker servers: the actor's (sampling and training) on port 10613, and the critic's, which serves a critic alone,
+# on port 10614 (miles: serve_tinker.py --tinker-model-role critic). Start the critic's once the actor's /health passes.
+#
+#   uv run platoon train examples/number_search/cispo_critic_number_search_256x1.yaml
+environments:
+  - env: platoon-number-search@1
+    harness: platoon-codeact
+    harness_options:
+      checks: {while_loops: true, interactive_input: true}   # refuse cells with while loops or input()
+    workflow_kwargs: {filter_errors: false}
+    credit: platoon_critic:Tags               # tags each row for the PPO hook's transform
+    credit_options: {reward_mode: terminal}
+
+train:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct
+  lora_rank: 0
+  context_window_length: 32768
+  batch_size: 256
+  num_epochs: null
+  max_training_steps: 150
+  max_staleness: 1
+  loss_fn: cispo
+  loss_fn_config: {clip_low_threshold: 0.0, clip_high_threshold: 5.0}
+  optimizer:                         # full fine-tuning: platoon's default (3e-5) is a LoRA learning rate
+    learning_rate: 1.0e-6
+    beta1: 0.9
+    beta2: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.017
+    grad_clip_norm: 1.0
+  num_minibatches: 1
+  num_microbatches: 1
+  workflow_config:
+    group_size: 1
+    worker_launch_concurrent_groups: 16   # groups starting up at once (process isolation); platoon's default is 2
+    rollout_isolation: process       # the critic's forward blocks the trainer's event loop
+    rollout_config:
+      max_steps: 10
+      timeout: 300
+      inference_params: {temperature: 1.0, top_p: 1.0, max_completion_tokens: 512}
+
+trainer_options:
+  hooks:
+    - hook: platoon_critic:PPOHook
+      options:
+        critic:
+          url: http://127.0.0.1:10614
+          learning_rate: 5.0e-6
+          beta2: 0.95                    # the actor's Adam beta2 and weight decay
+          weight_decay: 0.017
+          value_clip: 0.2
+          num_minibatches: 4             # 4 critic steps on each batch
+        gamma: 1.0
+        lambda_schedule: length_adaptive # the actor's lambda: 1 - 1 / (lambda_alpha * L), L its action tokens
+        lambda_alpha: 1.5                # L ~ 90 tokens an episode: lambda ~ 0.993 (VAPO's 0.05 would give ~ 0.78)
+        critic_lambda: 1.0               # Monte Carlo value targets
+        value_granularity: token
+        whitening: token
+        warmup_steps: 15
+
+checkpoint:
+  every: 200
+
+tinker_base_url: http://127.0.0.1:10613
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: number-search
+  trial_name: cispo-critic-256x1
+  wandb: {mode: disabled, project: number-search-miles-tinker}

@@ -1,0 +1,55 @@
+# CodeScout with CISPO and no critic: 32 SWE-smith tasks a step, 8 rollouts each (a group baseline), 100 steps. The
+# reward is file, module and entity F1, plus 1 for finishing in exactly 4 turns.
+#
+# One Tinker server, the actor's (sampling and training), on port 10613.
+# Set PLATOON_SITE as described in README.md.
+#
+#   PYTHONPATH=examples uv run platoon train examples/codescout/cispo_codescout_32x8.yaml
+environments:
+  - name: codescout
+    service: harbor
+    service_kwargs:
+      dataset_dir: /tmp/platoon-critic/codescout/tasks  # Match make_tasks.py --output.
+      reward: {primary: reward, range: [0, 4]}
+    harness: ./harness/codescout.toml
+    package: custom_renderers              # registers the renderer in every process; found on PYTHONPATH
+    workflow_kwargs: {filter_errors: false}
+
+train:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct_exact      # an episode's turns train as one row
+  lora_rank: 0
+  context_window_length: 42048
+  batch_size: 32
+  num_epochs: null
+  max_training_steps: 100
+  max_staleness: 1
+  loss_fn: cispo
+  loss_fn_config: {clip_low_threshold: 0.0, clip_high_threshold: 5.0}
+  optimizer:                               # full fine-tuning: platoon's default (3e-5) is a LoRA learning rate
+    learning_rate: 1.0e-6
+    beta1: 0.9
+    beta2: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.017
+    grad_clip_norm: 1.0
+  num_minibatches: 1
+  num_microbatches: 1
+  workflow_config:
+    group_size: 8                          # its mean reward is the baseline
+    rollout_isolation: process             # as in the critic's run, which needs it
+    worker_launch_concurrent_groups: 2     # groups starting up at once: 16 rollouts, as in the critic's run
+    rollout_config:
+      max_steps: 6                         # the prompt asks for 4 turns
+      timeout: 600
+      inference_params: {temperature: 1.0, top_p: 1.0, max_completion_tokens: 2048}
+
+checkpoint:
+  every: 200                               # beyond the run's steps: it saves at launch and at its end
+
+tinker_base_url: http://127.0.0.1:10613
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: codescout
+  trial_name: cispo-32x8
+  wandb: {mode: disabled, project: codescout-platoon-tinker}

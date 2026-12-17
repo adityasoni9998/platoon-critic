@@ -1,0 +1,9 @@
+extends: train.yaml
+
+critic_pretrain:
+  # Set SWE_SMITH_PRIVILEGED_INFO if privileged.json is elsewhere.
+  privileged_info: offline_critic.swe_smith.privileged:gold_info
+  num_epochs: 2
+
+stats:
+  trial_name: swe-smith-xml-qwen3.5-4b-no-thinking-privileged-2ep

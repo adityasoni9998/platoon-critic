@@ -1,0 +1,48 @@
+# Start a Miles critic for the same base model before training.
+dataset:
+  # If you change prepare.py --out, update both sets of paths below.
+  train_paths: [/tmp/platoon-critic/open-swe-traces/train]
+  validation_paths:
+    - /tmp/platoon-critic/open-swe-traces/val-unseen-actor-seen-task
+    - /tmp/platoon-critic/open-swe-traces/val-unseen-actor-unseen-repo
+    - /tmp/platoon-critic/open-swe-traces/val-seen-actor-unseen-task-seen-repo
+    - /tmp/platoon-critic/open-swe-traces/val-seen-actor-unseen-repo
+
+ppo:
+  critic:
+    url: http://127.0.0.1:10614
+    base_model: Qwen/Qwen3.5-4B
+    learning_rate: 5.0e-6
+    beta1: 0.9
+    beta2: 0.999
+    eps: 1.0e-8
+    weight_decay: 0.01
+    grad_clip_norm: 1.0
+    num_minibatches: 1
+    epochs: 1
+    value_clip: null
+  gamma: 1.0
+  critic_lambda: 1.0
+  value_granularity: token
+  whitening: none
+
+critic_pretrain:
+  package: offline_critic.open_swe_traces.renderer
+  renderer_name: open_swe_traces_qwen3_5
+  max_tokens: 131072
+  overlong_trajectories: truncate
+  batch_size: 256
+  num_epochs: 1
+  seed: 42
+  eval_every: 15
+  save_every: 25
+  render_workers: 16
+
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: critic-foundation-models
+  trial_name: open-swe-traces-qwen3.5-4b-mixed-128k
+  wandb:
+    mode: disabled
+    project: critic-foundation-models
+    group: open-swe-traces

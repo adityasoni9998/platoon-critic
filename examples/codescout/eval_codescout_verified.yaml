@@ -1,0 +1,35 @@
+# CodeScout on SWE-bench Verified: localize its 500 issues, four rollouts each, under training's limits (6 turns of at
+# most 2048 tokens). The reward is file, module and entity F1 without the turn bonus, 0 to 3; a success names exactly the
+# gold files, modules and entities (3.0), as success_rate (pass@1) and success_at_k (pass@4). 46 issues edit no existing
+# entity, which scores 0 at that level, so success_at_k is at most 0.908. Sampling is what Qwen recommends for
+# Qwen3-4B-Instruct-2507 (temperature 0.7, top_p 0.8, top_k 20).
+#
+# The Tinker server is TINKER_BASE_URL's; the policy is inference.model_path (null: the server's own weights):
+#
+#   PYTHONPATH=examples TINKER_BASE_URL=http://127.0.0.1:10613 \
+#     uv run platoon eval examples/codescout/eval_codescout_verified.yaml \
+#     inference.model_path=tinker://<model>/sampler_weights/<name> inference.output_dir=<dir>
+environments:
+  - name: codescout
+    service: harbor
+    service_kwargs:
+      dataset_dir: /tmp/platoon-critic/codescout/verified_tasks  # Match make_tasks.py --output.
+      reward: {primary: localization_f1, range: [0, 3]}
+    harness: ./harness/codescout.toml
+    package: custom_renderers
+    workflow_kwargs: {filter_errors: false}
+
+split: test
+
+inference:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct_exact
+  context_window_length: 42048
+  workflow:
+    num_rollouts_per_task: 4
+    num_concurrent_workers: 128
+    success_threshold: 3.0
+    rollout_config:
+      max_steps: 6
+      timeout: 600
+      inference_params: {temperature: 0.7, top_p: 0.8, top_k: 20, max_completion_tokens: 2048}

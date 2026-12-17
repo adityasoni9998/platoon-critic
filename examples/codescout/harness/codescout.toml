@@ -1,0 +1,67 @@
+# codescout: one OpenHands SDK agent (openhands-sdk and openhands-tools 1.54.0) for CodeScout code localization,
+# run by run_codescout.py from the same read-only toolchain as platoon's built-in `openhands` harness, inside the
+# task sandbox. Tools: terminal and localization_finish only; CodeScout's system prompt; at most {max_steps} model
+# calls. The runner writes /tmp/platoon-codescout/result.json (status, turn count, submitted locations), which the
+# task's tests read (score.py). Build the toolchain once per site:
+#
+#   platoon toolchain build openhands --root /path/to/toolchains   (or: platoon prepare CONFIG)
+name = "codescout"
+version = "1.54.0"
+dialect = "openai_chat"
+timeout_s = 3600
+max_steps = 6  # used when the run sets no step budget; the run's max_steps wins
+
+[install]
+toolchain = "openhands-1.54.0"  # the built-in openhands harness's toolchain; one per site
+
+[install.recipe]  # identical to platoon's openhands spec, so both name one toolchain
+python = "3.12.14"
+lock = "openhands-1.54.0.txt"
+cache = ["tiktoken"]
+
+[options.request_timeout_s]
+type = "int"
+default = 3600
+min = 1
+description = "Seconds one model call may take"
+
+[options.prompt_turns]
+type = "int"
+default = 4
+min = 1
+description = "Turn budget the system prompt states (4: CodeScout-14B/1.7B prompt, 6: CodeScout-4B); max_steps is the hard limit"
+
+[resources]
+memory_mb = 2048
+
+[launch]
+argv = [
+    "{toolchain}/bin/python3", "-I", "{state_dir}/run_codescout.py",
+    "--instruction-file", "{state_dir}/instruction.md",
+    "--max-iterations", "{max_steps}",
+    "--final-message-file", "{state_dir}/final_message.txt",
+    "--result-file", "/tmp/platoon-codescout/result.json",
+    "--llm-timeout", "{options.request_timeout_s}",
+    "--prompt-turns", "{options.prompt_turns}",
+]
+files = { "instruction.md" = "{instruction}" }
+assets = { "run_codescout.py" = "run_codescout.py", "system_prompt.j2" = "system_prompt.j2" }
+
+[launch.env]
+LLM_MODEL = "openai/{model}"
+LLM_BASE_URL = "{base_url}/v1"
+LLM_API_KEY = "{api_key}"
+HOME = "{state_dir}"
+LITELLM_LOCAL_MODEL_COST_MAP = "True"
+TIKTOKEN_CACHE_DIR = "{toolchain}/share/tiktoken"
+OPENHANDS_SUPPRESS_BANNER = "1"
+
+[builtins]
+tools = ["terminal", "localization_finish"]
+
+[final_message]
+file = "{state_dir}/final_message.txt"
+
+[exit_codes]
+3 = "completed"  # the step limit: graded (reward 0, an unfinished episode)
+4 = "completed"  # stuck in a loop: graded

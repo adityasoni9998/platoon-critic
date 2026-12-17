@@ -1,0 +1,57 @@
+# platoon's number search under PPO, with a turn critic: 8 tasks a step, one rollout each, 4 steps, the first a warmup
+# of the critic, a checkpoint every 2 steps. A short check that a critic's server and the hook work, not a recipe.
+#
+# Two Tinker servers: the actor's (sampling and training) on port 10613, and the critic's, which serves a critic alone,
+# on port 10614 (miles: serve_tinker.py --tinker-model-role critic). Start the critic's once the actor's /health passes.
+#
+#   uv run platoon train examples/number_search/ppo_number_search_smoke.yaml
+environments:
+  - service: python://platoon.envs.number_search.env:NumberSearchEnvironment
+    harness: platoon-react
+    harness_options:
+      system_prompt: >-
+        Find the hidden number. Call the guess tool with one integer per turn; it tells you whether
+        your guess is too low, too high or correct.
+    agents: {max_depth: 0}
+    dataset_kwargs: {split_name: train, limit: 1000}
+    workflow_kwargs: {filter_errors: false}
+    credit: platoon_critic:Tags               # tags each row for the PPO hook's transform
+    credit_options: {reward_mode: terminal}
+
+train:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct
+  lora_rank: 0
+  batch_size: 8
+  num_epochs: null
+  max_training_steps: 4
+  max_staleness: 1
+  loss_fn: cispo
+  workflow_config:
+    group_size: 1
+    rollout_isolation: process         # the critic's forward blocks the trainer's event loop
+    rollout_config:
+      max_steps: 8
+      timeout: 300
+      inference_params: {max_completion_tokens: 256}
+
+trainer_options:
+  hooks:
+    - hook: platoon_critic:PPOHook
+      options:
+        critic: {url: http://127.0.0.1:10614, learning_rate: 1.0e-5, num_minibatches: 2}   # small batches
+        gamma: 1.0
+        actor_lambda: 1.0
+        value_granularity: turn
+        whitening: turn
+        warmup_steps: 1
+
+checkpoint:
+  every: 2
+
+tinker_base_url: http://127.0.0.1:10613
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: platoon-critic-smoke
+  trial_name: number-search-ppo
+  wandb: {mode: disabled}

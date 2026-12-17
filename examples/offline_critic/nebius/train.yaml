@@ -1,0 +1,38 @@
+# Predict the final SWE-rebench outcome at the start of each assistant turn.
+dataset:
+  # If you change prepare.py --out, update both sets of paths below.
+  train_paths: [/tmp/platoon-critic/nebius/nebius-train]
+  validation_paths: [/tmp/platoon-critic/nebius/nebius-val]   # other repositories than the training rollouts'
+
+ppo:                                       # the PPO hook's options
+  critic:
+    url: http://127.0.0.1:10614
+    base_model: Qwen/Qwen3-4B-Instruct-2507              # the one the server serves
+    learning_rate: 5.0e-6                  # Adam's settings
+    beta1: 0.9
+    beta2: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.017
+    grad_clip_norm: 1.0
+    num_minibatches: 1                     # one optimizer step on each batch
+    value_clip: null                       # no earlier values to clip around
+  gamma: 1.0
+  critic_lambda: 1.0
+  value_granularity: turn
+
+critic_pretrain:
+  renderer_name: qwen3_instruct_exact      # that of the policy the critic will value
+  package: custom_renderers                # registers it; found on PYTHONPATH
+  max_tokens: 65536                        # about a quarter of the trajectories are longer
+  overlong_trajectories: truncate
+  batch_size: 64
+  num_epochs: 1
+  eval_every: 50
+  save_every: 50
+  render_workers: 16
+
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: offline-critic
+  trial_name: nebius-qwen3-4b
+  wandb: {mode: disabled}

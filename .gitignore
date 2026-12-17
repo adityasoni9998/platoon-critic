@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.vscode/
+examples/codescout/tasks
+examples/codescout/verified_tasks
+runs/
+examples/offline_critic/jobs
+*.pbs

@@ -1,0 +1,42 @@
+[project]
+name = "platoon-critic"
+version = "0.1.0"
+description = "Offline critic training and PPO with token- or turn-level values for Platoon."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Aditya Bharat Soni", email = "adityabs@cs.cmu.edu"}]
+dependencies = [
+    # platoon's experimental credit and step-hook APIs (platoon.experimental) may change in a minor release: pin it.
+    "platoon[tinker]==0.7.1",
+    # platoon takes any tinker from 0.16.1 on; these are the versions platoon-critic is tested with.
+    "tinker==0.16.1",
+    "tinker-cookbook==0.3.0",
+    "numpy",
+]
+
+[project.scripts]
+platoon-critic = "platoon_critic.cli:main"
+
+[dependency-groups]
+# Number Search uses ORS. CodeScout uses the HPC sandbox providers.
+dev = ["platoon[tinker,ors,hpc]==0.7.1", "pytest>=8", "pytest-asyncio>=1.1", "ruff>=0.11"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/platoon_critic"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

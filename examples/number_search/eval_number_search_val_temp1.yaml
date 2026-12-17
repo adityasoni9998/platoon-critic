@@ -1,0 +1,27 @@
+# platoon's number search, evaluated on its 1,000 val tasks: four rollouts a task (pass@1 as success_rate, pass@4 as
+# success_at_k), sampled as in training (temperature 1, top_p 1, no top-k cutoff; 10 turns of at most 512 tokens);
+# eval_number_search_val.yaml samples as Qwen recommends. The Tinker server is TINKER_BASE_URL's; the policy is
+# inference.model_path (null: the server's own weights), set on the command line with the output directory:
+#
+#   TINKER_BASE_URL=http://127.0.0.1:10613 uv run platoon eval examples/number_search/eval_number_search_val_temp1.yaml \
+#     inference.model_path=tinker://<model>/sampler_weights/<name> inference.output_dir=<dir>
+environments:
+  - env: platoon-number-search@1
+    harness: platoon-codeact
+    harness_options:
+      checks: {while_loops: true, interactive_input: true}   # as in training
+    workflow_kwargs: {filter_errors: false}
+
+split: val
+
+inference:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct
+  context_window_length: 32768
+  workflow:
+    num_rollouts_per_task: 4        # success_rate: pass@1 over 4 samples; success_at_k: pass@4
+    num_concurrent_workers: 128
+    rollout_config:
+      max_steps: 10
+      timeout: 300
+      inference_params: {temperature: 1.0, top_p: 1.0, max_completion_tokens: 512}   # training's

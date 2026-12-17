@@ -1,0 +1,79 @@
+# CodeScout with CISPO and a token critic: 256 SWE-smith tasks a step, one rollout each, 130 steps, the first 30 warmups
+# of the critic. Outcome reward (file, module and entity F1, plus 1 for finishing in exactly 4 turns), credited to each
+# action token by GAE with gamma 1: the actor's lambda adapts to each trajectory's length (VAPO, alpha 1.5), the
+# critic's value targets use lambda 1 (decoupled GAE), and the advantages are whitened over the batch's action tokens.
+# The same tasks, harness and actor as cispo_codescout_32x8.yaml.
+#
+# Start the actor on port 10613 and the critic on port 10614.
+# Set PLATOON_SITE as described in README.md.
+#
+#   PYTHONPATH=examples uv run platoon train examples/codescout/cispo_critic_codescout_256x1.yaml
+environments:
+  - name: codescout
+    service: harbor
+    service_kwargs:
+      dataset_dir: /tmp/platoon-critic/codescout/tasks  # Match make_tasks.py --output.
+      reward: {primary: reward, range: [0, 4]}
+    harness: ./harness/codescout.toml
+    package: custom_renderers              # registers the renderer in every process; found on PYTHONPATH
+    workflow_kwargs: {filter_errors: false}
+    credit: platoon_critic:Tags               # tags each row for the PPO hook's transform
+    credit_options: {reward_mode: terminal}
+
+train:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct_exact      # an episode's turns train as one row
+  lora_rank: 0
+  context_window_length: 42048
+  batch_size: 256
+  num_epochs: null
+  max_training_steps: 130                  # 30 critic warmups, then 100 actor updates
+  max_staleness: 1
+  loss_fn: cispo
+  loss_fn_config: {clip_low_threshold: 0.0, clip_high_threshold: 5.0}
+  optimizer:                               # full fine-tuning: platoon's default (3e-5) is a LoRA learning rate
+    learning_rate: 1.0e-6
+    beta1: 0.9
+    beta2: 0.95
+    eps: 1.0e-8
+    weight_decay: 0.017
+    grad_clip_norm: 1.0
+  num_minibatches: 1
+  num_microbatches: 1
+  workflow_config:
+    group_size: 1
+    rollout_isolation: process             # the critic's forward blocks the trainer's event loop
+    worker_launch_concurrent_groups: 16    # groups starting up at once; the default, 2, is for groups of several
+    rollout_config:
+      max_steps: 6                         # the prompt asks for 4 turns
+      timeout: 600
+      inference_params: {temperature: 1.0, top_p: 1.0, max_completion_tokens: 2048}
+
+trainer_options:
+  hooks:
+    - hook: platoon_critic:PPOHook
+      options:
+        critic:
+          url: http://127.0.0.1:10614
+          learning_rate: 5.0e-6
+          beta2: 0.95                      # the actor's Adam beta2 and weight decay
+          weight_decay: 0.017
+          value_clip: 0.8                  # a fifth of the reward's range, 0 to 4
+          num_minibatches: 4               # 4 critic steps on each batch
+        gamma: 1.0
+        lambda_schedule: length_adaptive   # the actor's lambda: 1 - 1 / (lambda_alpha * L), L its action tokens
+        lambda_alpha: 1.5                  # L ~ 400 tokens an episode: lambda ~ 0.998
+        critic_lambda: 1.0                 # Monte Carlo value targets
+        value_granularity: token
+        whitening: token
+        warmup_steps: 30
+
+checkpoint:
+  every: 200                               # beyond the run's steps: it saves at launch and at its end
+
+tinker_base_url: http://127.0.0.1:10613
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: codescout
+  trial_name: cispo-token-critic-256x1
+  wandb: {mode: disabled, project: codescout-platoon-tinker}

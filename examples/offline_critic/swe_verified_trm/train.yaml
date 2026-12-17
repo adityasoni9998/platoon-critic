@@ -1,0 +1,50 @@
+# Start a Miles critic for the same base model before training.
+dataset:
+  # If you change prepare.py --out, update both sets of paths below.
+  train_paths: [/tmp/platoon-critic/swe-verified-trm/train]
+  validation_paths:
+    - /tmp/platoon-critic/swe-verified-trm/val-seen-policy-seen-task
+    - /tmp/platoon-critic/swe-verified-trm/val-unseen-policy-seen-task
+    - /tmp/platoon-critic/swe-verified-trm/val-seen-policy-unseen-task
+    - /tmp/platoon-critic/swe-verified-trm/val-unseen-policy-unseen-task
+
+ppo:
+  critic:
+    url: http://127.0.0.1:10614
+    base_model: Qwen/Qwen3.5-4B
+    learning_rate: 2.0e-6
+    beta1: 0.9
+    beta2: 0.999
+    eps: 1.0e-8
+    weight_decay: 0.01
+    grad_clip_norm: 1.0
+    num_minibatches: 1
+    epochs: 1
+    value_clip: null
+  gamma: 1.0
+  critic_lambda: 1.0
+  value_granularity: token
+  whitening: none
+
+critic_pretrain:
+  package: custom_renderers
+  renderer_name: qwen3_5_disable_thinking_exact
+  # Set SWE_VERIFIED_TRM_PRIVILEGED_INFO if privileged.json is elsewhere.
+  privileged_info: offline_critic.swe_verified_trm.privileged:full_info
+  max_tokens: 131072
+  overlong_trajectories: truncate
+  batch_size: 64
+  num_epochs: 3
+  seed: 42
+  eval_every: 30
+  save_every: 25
+  render_workers: 16
+
+log_path: /tmp/runs  # Use persistent storage to resume across machines.
+stats:
+  experiment_name: critic-foundation-models
+  trial_name: swe-verified-trm-qwen3.5-4b-no-thinking-full-privileged-3ep-holdout-qwen-kimi-m2
+  wandb:
+    mode: disabled
+    project: critic-foundation-models
+    group: swe-verified-trm

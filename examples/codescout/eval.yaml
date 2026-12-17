@@ -1,0 +1,38 @@
+# CodeScout on SWE-bench Verified: localize its 500 issues, four rollouts each, with train.yaml's harness, prompts,
+# renderer and sampling, but more room: at most 15 turns (training: 6), a context of 128K tokens (42,048) and 20 minutes
+# a rollout (10). The system prompt still asks for 4 turns.
+#
+# The reward is file, module and entity F1 without the turn bonus, 0 to 3; a success names exactly the gold files,
+# modules and entities. 46 of the issues edit no existing entity, which scores 0 at that level.
+#
+# The Tinker server is TINKER_BASE_URL's, and must serve a context this long (miles: --sglang-context-length); the
+# policy is inference.model_path (null: the server's own weights). From the repository root, once make_tasks.py has
+# written the tasks (README.md, "Evaluate"):
+#
+#   PYTHONPATH=examples TINKER_BASE_URL=http://127.0.0.1:10613 \
+#     uv run platoon eval examples/codescout/eval.yaml inference.model_path=tinker://<model>/sampler_weights/<name>
+environments:
+  - name: codescout
+    service: harbor
+    service_kwargs:
+      dataset_dir: /tmp/platoon-critic/codescout/verified_tasks  # Match make_tasks.py --output.
+      reward: {primary: localization_f1, range: [0, 3]}
+      agent_timeout_multiplier: 2.0        # 2 x the 10 minutes each task.toml gives its agent: 20, as timeout below
+    harness: ./harness/codescout.toml
+    package: custom_renderers              # registers the renderer; found on PYTHONPATH
+    workflow_kwargs: {filter_errors: false}
+
+split: test
+
+inference:
+  model_name: Qwen/Qwen3-4B-Instruct-2507
+  renderer_name: qwen3_instruct_exact
+  context_window_length: 131072
+  workflow:
+    num_rollouts_per_task: 4
+    num_concurrent_workers: 256
+    success_threshold: 3.0
+    rollout_config:
+      max_steps: 15
+      timeout: 1200                        # 20 minutes
+      inference_params: {temperature: 1.0, top_p: 1.0, max_completion_tokens: 2048}
