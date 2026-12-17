@@ -16,9 +16,9 @@ its spans name (``AgentRun.spans``) goes on the span's last call, a span with no
 that names no spans falls back to its processed reward.  The rows keep the advantages the converter loaded (each
 action token its trajectory's processed reward) until the transform replaces them.
 
-An unscored agent (its reward None) has no rows in platoon 0.7.1, whose converter leaves out an interrupted
-trajectory's and an unjudged child's; should one have rows, ``assign`` sets their advantages to 0 and leaves them
-untagged, so that they train on nothing and the transform passes them by.
+Platoon's converter skips unscored agents (reward ``None``), including interrupted trajectories and unjudged
+child agents. If an unscored agent does have rows, ``assign`` sets their advantages to 0 and leaves them
+untagged so the transform skips them.
 """
 
 from __future__ import annotations

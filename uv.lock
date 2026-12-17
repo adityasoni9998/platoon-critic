@@ -1038,11 +1038,11 @@ wheels = [
 
 [[package]]
 name = "hpc-sandbox"
-version = "0.7.1"
+version = "0.7.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/6c/a0/66ff564d789adf3202ab47701a0e8c1aa326c0c0f3f659e1191776b1f03d/hpc_sandbox-0.7.1.tar.gz", hash = "sha256:827090fb5a8b05bf1e6623787b2428d9b61cc91c1e7b1499ea5a87d78ac57b2a", size = 194977, upload-time = "2026-11-30T07:28:00.195Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ed/b8/2c533c5b269389886d65e3e7db0afec02680685ac033935dca341b6ef36e/hpc_sandbox-0.7.2.tar.gz", hash = "sha256:ce72a7a1df7278e5e5dbfccd38c3f1d38a0b5932296dd59c589166cb14f8eaf0", size = 197804, upload-time = "2026-12-17T05:42:20.026Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/fd/da412b100546df9347ce2dd4bc9b4f7b7ef74f9ca1201d3238e13c108ce8/hpc_sandbox-0.7.1-py3-none-any.whl", hash = "sha256:3c5ae82c765ce039f86b4e77c2508b9312ec3f8060c506b9d763d9457ccc1a7b", size = 194079, upload-time = "2026-11-30T07:27:58.625Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/7f/5fc81bda21f0d510796ce2ff4dc555d11be3464d72c3308694349720c04a/hpc_sandbox-0.7.2-py3-none-any.whl", hash = "sha256:84a133691669ff3046b30f535a118a8bea72d82e21e14c1618e78c92adc09eec", size = 197147, upload-time = "2026-12-17T05:42:18.745Z" },
 ]
 
 [[package]]
@@ -2319,7 +2319,7 @@ wheels = [
 
 [[package]]
 name = "platoon"
-version = "0.7.1"
+version = "0.7.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -2337,9 +2337,9 @@ dependencies = [
     { name = "traitlets" },
     { name = "wandb" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4e/48/540e2eb02519f7a990c387d248c0aeb9fb84f3e7e6159a95980407cbae96/platoon-0.7.1.tar.gz", hash = "sha256:44452c2bc5a5d74482389876914632a6aa7feadd9ccff48f18febb38fcb0d141", size = 1826934, upload-time = "2026-12-13T17:31:14.673Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/0e/3ec481452dba63629f6bbbd9b26477319b0c1d837bf770126af319beb25e/platoon-0.7.2.tar.gz", hash = "sha256:f9dd97f6dbdb3429c80138e6d8866ce38984f8a2b56ab4f19868738553ad0276", size = 1831634, upload-time = "2026-12-17T06:01:26.37Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/70/0e/0962e393b092ee3a24013482e8006a133fe113dd8a5d212679fe11851f6a/platoon-0.7.1-py3-none-any.whl", hash = "sha256:e8655e174e41ced799031fad1db62179dbc256e4b24f22fcfbcb5b896c8b70b2", size = 1983769, upload-time = "2026-12-13T17:31:13.128Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/a8/d291a568ba5f166b1101d5e2aa8879f861362b63007f83d9f8d06a247992/platoon-0.7.2-py3-none-any.whl", hash = "sha256:0d5e09f22ef95a66af60983939433f79586f96625965f5521445a4958a7e30e3", size = 1987768, upload-time = "2026-12-17T06:01:24.422Z" },
 ]
 
 [package.optional-dependencies]
@@ -2380,14 +2380,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "numpy" },
-    { name = "platoon", extras = ["tinker"], specifier = "==0.7.1" },
+    { name = "platoon", extras = ["tinker"], specifier = "==0.7.2" },
     { name = "tinker", specifier = "==0.16.1" },
     { name = "tinker-cookbook", specifier = "==0.3.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "platoon", extras = ["tinker", "ors", "hpc"], specifier = "==0.7.1" },
+    { name = "platoon", extras = ["tinker", "ors", "hpc"], specifier = "==0.7.2" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=1.1" },
     { name = "ruff", specifier = ">=0.11" },

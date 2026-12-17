@@ -31,7 +31,7 @@ cd platoon-critic
 uv sync
 ```
 
-`platoon-critic` 0.1 requires platoon 0.7.1 with its `tinker` extra (`platoon[tinker]==0.7.1`): it builds on platoon's
+`platoon-critic` 0.1 requires platoon 0.7.2 with its `tinker` extra (`platoon[tinker]==0.7.2`): it builds on platoon's
 experimental credit and step-hook APIs (`platoon.experimental`) and on the `rl` trainer's batch transforms, which a
 minor release may change. It also pins the Tinker SDK (`tinker==0.16.1`) and `tinker-cookbook==0.3.0`, the versions it is
 tested with. `uv sync` installs these dependencies, the local CLI and the test tools.
@@ -115,7 +115,7 @@ batch, after it has dropped the stale and failed groups and before the policy's 
    background: it runs on the critic's server while the policy updates on its own.
 5. **Rows.** Returns copies of the batch's rows with their advantages and without the tags. Rows without tags pass
    unchanged: those of entries PPO does not credit, in a mixture, and those of an unscored agent, whose advantages
-   the estimator set to 0 (platoon 0.7.1 gives such an agent no rows).
+   the estimator set to 0 (Platoon's converter normally skips unscored agents).
 
 As the step ends, the hook awaits the critic's round before the step publishes, so both models finish training on
 the batch before the next step is credited, and a checkpoint saves them as a pair.
@@ -301,7 +301,7 @@ They require no example data, live Tinker server or GPU.
 - **One minibatch of one microbatch per step** for the policy: one optimizer update per step, the batch sent in one
   forward-backward request. The critic keeps its own `num_minibatches × epochs` optimizer steps.
 - **platoon's internals.** The transform relies on the `rl` trainer's batch transforms (`BatchTransform`, and the
-  trainer's `batch_transforms` list), which are not part of platoon's experimental API; the 0.7.1 pin keeps them.
+  trainer's `batch_transforms` list), which are not part of platoon's experimental API; the 0.7.2 pin keeps them.
 - **`checkpoint.keep_recovery` deletes the policy's old recovery checkpoints, not the critic's.** Recovery
   checkpoints are off by default (`checkpoint.recovery_every: null`). With `recovery_every` set, the hook saves the
   critic with each recovery checkpoint too, as it does with every full checkpoint; `keep_recovery` then deletes all

@@ -9,7 +9,7 @@ license-files = ["LICENSE"]
 authors = [{name = "Aditya Bharat Soni", email = "adityabs@cs.cmu.edu"}]
 dependencies = [
     # platoon's experimental credit and step-hook APIs (platoon.experimental) may change in a minor release: pin it.
-    "platoon[tinker]==0.7.1",
+    "platoon[tinker]==0.7.2",
     # platoon takes any tinker from 0.16.1 on; these are the versions platoon-critic is tested with.
     "tinker==0.16.1",
     "tinker-cookbook==0.3.0",
@@ -21,7 +21,7 @@ platoon-critic = "platoon_critic.cli:main"
 
 [dependency-groups]
 # Number Search uses ORS. CodeScout uses the HPC sandbox providers.
-dev = ["platoon[tinker,ors,hpc]==0.7.1", "pytest>=8", "pytest-asyncio>=1.1", "ruff>=0.11"]
+dev = ["platoon[tinker,ors,hpc]==0.7.2", "pytest>=8", "pytest-asyncio>=1.1", "ruff>=0.11"]
 
 [build-system]
 requires = ["hatchling>=1.27"]
