@@ -169,10 +169,11 @@ async def test_a_run_validates_before_its_first_step_and_after_its_last(tmp_path
         (["val"], []),
     ],
 )
-async def test_validation_metrics_per_path_use_one_forward(tmp_path, monkeypatch, paths, labels):
+@pytest.mark.parametrize("loss", ["mse", "bce", "hl_gauss"])
+async def test_validation_metrics_per_path_use_one_forward(tmp_path, monkeypatch, paths, labels, loss):
     config = settings(
         tmp_path,
-        ppo={"value_granularity": "token", "whitening": "none"},
+        ppo={"value_granularity": "token", "whitening": "none", "critic": dict(CRITIC, loss=loss)},
         dataset=DatasetConfig(train_paths=["train"], validation_paths=paths),
     )
 
@@ -208,10 +209,26 @@ async def test_validation_metrics_per_path_use_one_forward(tmp_path, monkeypatch
     assert metrics["critic_value_loss"] == pytest.approx(4 / 8)
     expected = {f"{label}/critic_value_loss": loss for label, loss in zip(labels, [0.0, 1.0])}
     if labels:
-        # The second path has a constant target, so only its loss is defined.
+        # The second path has a constant target, so its explained variance is undefined.
         expected[f"{labels[0]}/explained_variance"] = 1.0
+    if loss == "bce":
+        # Four correct and four incorrect saturated predictions, weighted by token count.
+        assert metrics["critic_bce"] == pytest.approx(-np.log(1e-12) / 2)
+        if labels:
+            expected[f"{labels[0]}/critic_bce"] = 0.0
+            expected[f"{labels[1]}/critic_bce"] = pytest.approx(-np.log(1e-12))
+    else:
+        assert "critic_bce" not in metrics
+    assert "critic_hl_gauss" not in metrics
     assert metrics["explained_variance"] == pytest.approx(1 - (4 * 4) / (5 * 3))
     assert {k: v for k, v in metrics.items() if "/" in k} == expected
+
+
+def test_validation_bce_accepts_soft_targets():
+    metrics = train._validation_losses(np.array([0.25]), np.array([0.8]), bce=True)
+    assert metrics["critic_bce"] == pytest.approx(-0.25 * np.log(0.8) - 0.75 * np.log(0.2))
+    with pytest.raises(ValueError, match="BCE validation"):
+        train._validation_losses(np.array([1.5]), np.array([0.8]), bce=True)
 
 
 async def test_lambda_below_1_asks_for_the_batch_s_values_first(tmp_path):
@@ -233,6 +250,11 @@ class Client:
 
     def __init__(self):
         self.sent = []
+
+    async def forward_async(self, datums, loss_fn, loss_fn_config=None):
+        self.sent.append((datums, loss_fn_config))
+        values = [{"values": SimpleNamespace(to_numpy=lambda: np.array([0.25, 0.75]))} for _ in datums]
+        return future(SimpleNamespace(loss_fn_outputs=values))
 
     async def forward_backward_async(self, datums, loss_fn, loss_fn_config=None):
         self.sent.append((datums, loss_fn_config))
@@ -270,6 +292,45 @@ async def test_without_value_clipping_no_old_values_are_sent(clip):
     assert config == (None if clip is None else {"value_clip": 0.2})
     assert [value.tolist() for value in values] == [[0.0, 0.0], [0.25, 0.25]] and metrics["value_loss"] == 0.5
     assert metrics.get("value_clipfrac") == (None if clip is None else 1.0)
+
+
+@pytest.mark.parametrize(
+    "loss,options",
+    [
+        ("bce", {}),
+        ("hl_gauss", {"vmin": -0.1, "vmax": 1.1}),
+        ("hl_gauss", {"vmin": -2.0, "vmax": 2.0, "sigma": 0.1}),
+    ],
+)
+async def test_classification_returns_scalar_values_and_logs_mse_over_trained_positions(loss, options):
+    import tinker
+
+    datum = tinker.Datum(model_input=tinker.ModelInput.from_ints([1, 2]), loss_fn_inputs={"target_tokens": [2, 3]})
+    row = CriticRow(datum, np.zeros(2, np.float32), np.float32([0, 1]), np.array([False, True]))
+    client = Client()
+    overrides = options if "sigma" in options else {}
+    critic = TinkerCritic(CriticConfig(**CRITIC, loss=loss, **overrides), client)
+    [scores] = await critic.forward([datum])
+    metrics, [values] = await critic.train([row])
+    assert scores.tolist() == [0.25, 0.75] and values.tolist() == [0.25, 0.25]
+    assert [config for _, config in client.sent] == [{"critic_loss": loss, **options}] * 2
+    assert set(client.sent[0][0][0].loss_fn_inputs) == {"target_tokens"}
+    assert "values" not in client.sent[1][0][0].loss_fn_inputs
+    assert metrics[loss] == 0.5 and metrics["value_loss"] == 0.75**2
+
+
+@pytest.mark.parametrize("loss", ["bce", "hl_gauss"])
+def test_classification_requires_unclipped_values(loss):
+    with pytest.raises(ValueError, match="critic.value_clip"):
+        CriticConfig(url=CRITIC_URL, loss=loss)
+    with pytest.raises(ValueError, match="critic.loss"):
+        CriticConfig(url=CRITIC_URL, loss="bad")
+
+
+@pytest.mark.parametrize("options", [dict(vmin=1.1), dict(vmax=float("inf")), dict(sigma=0), dict(sigma=float("nan"))])
+def test_hl_gauss_invalid_options(options):
+    with pytest.raises(ValueError, match="critic"):
+        CriticConfig(**CRITIC, loss="hl_gauss", **options)
 
 
 def test_a_config_file_loads_with_overrides_and_an_unknown_option_is_refused(tmp_path):

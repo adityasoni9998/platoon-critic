@@ -33,7 +33,7 @@ uv sync
 
 `platoon-critic` 0.1 requires platoon 0.7.2 with its `tinker` extra (`platoon[tinker]==0.7.2`): it builds on platoon's
 experimental credit and step-hook APIs (`platoon.experimental`) and on the `rl` trainer's batch transforms, which a
-minor release may change. It also pins the Tinker SDK (`tinker==0.16.1`) and `tinker-cookbook==0.3.0`, the versions it is
+minor release may change. It also pins the Tinker SDK (`tinker==0.40.1`) and `tinker-cookbook==0.3.0`, the versions it is
 tested with. `uv sync` installs these dependencies, the local CLI and the test tools.
 
 ## Use it
@@ -70,7 +70,10 @@ The hook's options:
 | `critic.api_key` | str \| None | `null` | The server's Tinker API key (`null`: `TINKER_API_KEY`) |
 | `critic.learning_rate`, `beta1`, `beta2`, `eps`, `weight_decay`, `grad_clip_norm` | float | `5e-6`, `0.9`, `0.95`, `1e-8`, `0.017`, `1.0` | Adam's settings for the critic's optimizer steps |
 | `critic.num_minibatches`, `critic.epochs` | int | `4`, `1` | The critic's optimizer steps on each step's batch: `num_minibatches × epochs` |
-| `critic.value_clip` | float \| None | `0.2` | PPO's value clipping, around the values the batch was credited with (`null`: none, a plain squared error) |
+| `critic.loss` | `mse`, `bce` or `hl_gauss` | `mse` | BCE requires returns in [0, 1]. Set `critic.value_clip` to `null` for either classification loss. |
+| `critic.vmin`, `critic.vmax` | floats | `-0.1`, `1.1` | Outer edges of the HL-Gauss bins. The interval must cover all weighted returns. |
+| `critic.sigma` | positive float or `null` | `null` | Gaussian standard deviation. With `null`, Miles uses 0.75 times the bin width. |
+| `critic.value_clip` | float \| None | `0.2` | PPO's value clipping around the values used to compute advantages. Set to `null` to disable clipping. |
 | `critic.init_from` | str \| None | `null` | A saved critic whose weights a new run's critic starts from, such as an offline one ([Offline critic training](#offline-critic-training)); a resume restores the run's own |
 | `gamma` | float | `1.0` | The discount, applied once per decision: per action token under a token critic, per turn under a turn critic |
 | `actor_lambda` | float | `1.0` | GAE's lambda for the policy's advantages |
@@ -166,8 +169,32 @@ Each step's PPO metrics are logged with it, under `ppo/` (`train/ppo/` in W&B, w
 | `warmup` | 1 for a step of the critic's warmup |
 | `trajectories`, `turns` | What the step credited |
 | `critic_forward_seconds`, `credit_seconds` | The critic's forward, and the whole credit (forward, GAE and whitening), during which the trainer's event loop waits |
-| `critic_value_loss`, `critic_value_clipfrac` | The critic's round: its mean value loss, and, with clipping, the share of its values that moved further than `value_clip` |
+| `critic_value_loss`, `critic_value_clipfrac` | Mean squared error (clipped when enabled) and, with clipping, the share of values that moved further than `value_clip` |
+| `critic_bce` | Mean binary cross-entropy across training minibatches when `critic.loss` is `bce` |
+| `critic_hl_gauss` | Mean categorical cross-entropy across training minibatches when `critic.loss` is `hl_gauss` |
 | `critic_optimizer_steps`, `critic_train_seconds`, `critic_optim_*` | Its optimizer steps, its time, and the server's optimizer metrics |
+
+For a binary terminal reward and `gamma: 1.0`, a BCE critic estimates the probability of success given the
+prefix. The client selects the loss on both scoring and training calls. Use the same `critic.loss` when
+loading a checkpoint because the two losses share the same scalar head but interpret its output differently.
+For offline training, set these options under `ppo.critic`. For online PPO, use the hook's `critic` options.
+
+### HL-Gauss critic
+
+Start the Miles critic server with `--tinker-critic-num-bins 101`. For offline training, add the following
+to the existing critic configuration.
+
+```yaml
+ppo:
+  critic:
+    loss: hl_gauss
+    value_clip: null
+```
+
+The default support leaves room for smoothing around binary outcomes. Each bin gets the Gaussian probability
+mass within its edges, normalized over the support. The critic returns the predicted mean to GAE. Keep the
+bin count and support unchanged when loading a checkpoint. Scalar MSE and BCE checkpoints require the
+default single-output server.
 
 ## Offline critic training
 
@@ -245,9 +272,16 @@ Those of the validation rollouts are logged under `val/ppo/` with the same names
 `old_values_std` near 0 is a critic that predicts one value for all, and `truncated` is the share of the rollouts cut to
 `max_tokens`.
 
-With multiple validation paths, the combined metrics also have per-directory counterparts for
-`val/ppo/<directory>/critic_value_loss` and `val/ppo/<directory>/explained_variance`. Each uses that directory's
-valued positions. Constant targets have undefined explained variance, so only the loss is logged for that split.
+With `ppo.critic.loss: bce`, validation also logs `val/ppo/critic_bce` over the same positions as MSE. Training
+computes BCE from logits. Validation uses the probabilities returned by the critic and floors each probability
+at `1e-12` before taking its logarithm so saturated predictions give finite losses.
+
+HL-Gauss validation reports MSE and explained variance using the predicted scalar values. Only training logs
+`critic_hl_gauss`.
+
+With multiple validation paths, each directory also gets `val/ppo/<directory>/critic_value_loss`,
+`val/ppo/<directory>/explained_variance` and, for BCE runs, `val/ppo/<directory>/critic_bce`. Each uses that
+directory's valued positions. Constant targets have undefined explained variance, so only losses are logged for that split.
 If directory names collide, the labels are `path_0`, `path_1` and so on.
 
 **Checkpoints** are saved on the critic's server every `save_every` steps and after the last, each a row of

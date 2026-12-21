@@ -8,8 +8,9 @@ expires (miles-tinker's lease is ten minutes), so :meth:`TinkerCritic.connect` a
 to :data:`CREATE_TIMEOUT_S`, as platoon asks for the policy's training client.  The critic's forward gives a value
 per target token of each row (``loss_fn_outputs[i]["values"]``), and its loss is the server's ``ppo`` loss for
 critics, with inputs ``values`` (the values the batch was credited with), ``returns`` (the targets) and ``weights``,
-and the option ``value_clip``; without clipping (``value_clip: null``) neither ``values`` nor the option is sent, and
-the loss is the squared error.
+and the option ``value_clip``. Without clipping neither old values nor the clip radius is sent. With ``loss: bce``
+the server trains on logits and returns probabilities for both scoring and training. With ``loss: hl_gauss`` it
+returns the expected value of the categorical head and computes the histogram loss on the server.
 
 A training round (:meth:`TinkerCritic.train`) splits the batch's rows into ``num_minibatches`` contiguous minibatches,
 the remainder in the last, and takes ``epochs`` passes over them: one forward_backward and one optimizer step for
@@ -111,6 +112,13 @@ class TinkerCritic:
     def __init__(self, config: CriticConfig, client: tinker.TrainingClient) -> None:
         self.config = config
         self.client = client
+        self.loss_options: dict[str, float | str] | None = None
+        if config.loss == "bce":
+            self.loss_options = {"critic_loss": "bce"}
+        elif config.loss == "hl_gauss":
+            self.loss_options = {"critic_loss": "hl_gauss", "vmin": config.vmin, "vmax": config.vmax}
+            if config.sigma is not None:
+                self.loss_options["sigma"] = config.sigma
 
     @classmethod
     async def connect(cls, config: CriticConfig, base_model: str) -> TinkerCritic:
@@ -126,7 +134,9 @@ class TinkerCritic:
     async def forward(self, datums: list[tinker.Datum]) -> list[NDArray[np.float32]]:
         """The critic's values of each of ``datums``, one per target token."""
 
-        future = await self.client.forward_async([forward_datum(d) for d in datums], loss_fn="ppo")
+        future = await self.client.forward_async(
+            [forward_datum(d) for d in datums], loss_fn="ppo", loss_fn_config=self.loss_options
+        )
         result = await future.result_async()
         return [np.asarray(out["values"].to_numpy(), dtype=np.float32) for out in result.loss_fn_outputs]
 
@@ -161,12 +171,13 @@ class TinkerCritic:
         submitted = []
         for batch, datums in prepared * config.epochs:
             backward = await self.client.forward_backward_async(
-                datums, loss_fn="ppo", loss_fn_config=None if clip is None else {"value_clip": clip}
+                datums, loss_fn="ppo", loss_fn_config=self.loss_options if clip is None else {"value_clip": clip}
             )
             optim = await self.client.optim_step_async(tinker.AdamParams(**config.adam()))
             submitted.append((batch, backward, optim))  # awaited below, once every update is submitted
 
         losses, clipped, values, optim_metrics = [], [], [], {}
+        squared_error, positions = 0.0, 0
         for batch, backward, optim in submitted:
             result = await backward.result_async()
             loss = result.metrics["loss:sum"]
@@ -178,6 +189,10 @@ class TinkerCritic:
             for row, out in zip(batch, result.loss_fn_outputs, strict=True):
                 value = np.asarray(out["values"].to_numpy(), dtype=np.float32)
                 values.append(value)
+                if config.loss != "mse":
+                    errors = (value - row.returns)[row.critic_mask]
+                    squared_error += float(np.square(errors).sum(dtype=np.float64))
+                    positions += errors.size
                 if clip is not None:
                     clipped.append(np.abs(value - row.old_values)[row.critic_mask] > clip)
             metrics = (await optim.result_async()).metrics or {}
@@ -188,7 +203,11 @@ class TinkerCritic:
                 )
             for key, value in metrics.items():
                 optim_metrics.setdefault(key, []).append(float(value))
-        out = {"value_loss": float(np.mean(losses))}
+        mean_loss = float(np.mean(losses))
+        if config.loss != "mse":
+            out = {"value_loss": squared_error / positions, config.loss: mean_loss}
+        else:
+            out = {"value_loss": mean_loss}
         if clip is not None:
             out["value_clipfrac"] = float(np.concatenate(clipped).mean())
         out.update({f"optim_{key}": float(np.mean(steps)) for key, steps in optim_metrics.items()})

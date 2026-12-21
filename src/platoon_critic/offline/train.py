@@ -10,7 +10,8 @@ around (:func:`needs_values`).
 A step's metrics are logged under ``train/ppo/``, with the names a PPO run's have there: ``explained_variance``,
 ``old_values_*`` and ``returns_*`` (:mod:`platoon_critic.gae`), of the values from before the step's update, and the
 critic's round as ``critic_*`` (:meth:`TinkerCritic.train`).  The validation rollouts' are under ``val/ppo/``, with the
-same names: ``critic_value_loss`` is there the mean squared error over their value positions.
+same names. Validation always logs mean squared error as ``critic_value_loss``. BCE runs also log ``critic_bce``
+over the same value positions.
 
 A checkpoint is the critic's weights and optimizer state, on its server, and a row in the run directory's
 ``checkpoints.jsonl``: the step, where the cursor stands (``epoch``, ``position``), and the critic's path.  A run whose
@@ -292,8 +293,10 @@ class CriticPretrainRun:
         began = time.monotonic()
         await forward_values(self.critic, trajectories, self.config)
         metrics = _batch_metrics(trajectories)
-        errors = [(each.row.returns - each.row.old_values)[each.row.critic_mask] for each in trajectories]
-        metrics["critic_value_loss"] = float(np.mean(np.concatenate(errors) ** 2))
+        bce = self.config.ppo.critic.loss == "bce"
+        targets = np.concatenate([t.row.returns[t.row.critic_mask] for t in trajectories])
+        values = np.concatenate([t.row.old_values[t.row.critic_mask] for t in trajectories])
+        metrics.update(_validation_losses(targets, values, bce=bce))
         paths = self.config.dataset.validation_paths
         if len(paths) > 1:
             # Use the same predictions, with each path's own target and residual variances.
@@ -307,8 +310,9 @@ class CriticPretrainRun:
                 if rows := grouped.get(Path(path)):
                     targets = np.concatenate([r.returns[r.critic_mask] for r in rows])
                     values = np.concatenate([r.old_values[r.critic_mask] for r in rows])
-                    metrics[f"{name}/critic_value_loss"] = float(np.mean((targets - values) ** 2))
-                    for key, value in explained_variance(targets, values).items():
+                    split = _validation_losses(targets, values, bce=bce)
+                    split.update(explained_variance(targets, values))
+                    for key, value in split.items():
                         metrics[f"{name}/{key}"] = value
         metrics["seconds"] = time.monotonic() - began
         self.stats.log(step, metrics, prefix=VAL_PREFIX, force=True)
@@ -326,6 +330,18 @@ class CriticPretrainRun:
         with open(run_directory(self.config) / CHECKPOINTS, "a") as file:
             file.write(json.dumps(row) + "\n")
         logger.info("Critic saved at step %d: %s", step, path)
+
+
+def _validation_losses(targets: NDArray, values: NDArray, *, bce: bool) -> dict[str, float]:
+    losses = {"critic_value_loss": float(np.mean((targets - values) ** 2))}
+    if bce:
+        if not np.all((targets >= 0) & (targets <= 1) & (values >= 0) & (values <= 1)):
+            raise ValueError("BCE validation requires targets and predictions in [0, 1]")
+        # Scoring returns probabilities. A sigmoid can round to exactly zero or one.
+        log_p = np.log(np.maximum(values, 1e-12))
+        log_q = np.log(np.maximum(1 - values, 1e-12))
+        losses["critic_bce"] = float(-np.mean(targets * log_p + (1 - targets) * log_q, dtype=np.float64))
+    return losses
 
 
 def _batch_metrics(batch: list[CriticTrajectory]) -> dict[str, float]:

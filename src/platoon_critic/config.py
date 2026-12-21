@@ -52,15 +52,28 @@ class CriticConfig:
     num_minibatches: int = 4
     epochs: int = 1
     # How far a value may move from the value the batch was credited with before its loss is clipped (PPO's value
-    # clipping). None: no clipping, the loss is vanilla mean squared error.
+    # clipping). Both classification losses require clipping to be disabled.
     value_clip: float | None = 0.2
     # A saved critic to start from, as its tinker:// path: its weights, with a new optimizer (None: base_model's, with
     # a new value head). A resume restores the run's own critic instead.
     init_from: str | None = None
+    # BCE treats the scalar head as a logit and returns a probability for each prefix.
+    loss: Literal["mse", "bce", "hl_gauss"] = "mse"
+    # HL-Gauss bin edges span [vmin, vmax]. Miles defaults sigma to 0.75 times the bin width.
+    vmin: float = -0.1
+    vmax: float = 1.1
+    sigma: float | None = None
 
     def __post_init__(self) -> None:
         if not self.url:
             raise ValueError("critic.url: the critic server's URL, got none")
+        _check_choice("critic.loss", self.loss, ("mse", "bce", "hl_gauss"))
+        if self.loss != "mse" and self.value_clip is not None:
+            raise ValueError(f"critic.loss={self.loss} requires critic.value_clip: null")
+        if not (math.isfinite(self.vmin) and math.isfinite(self.vmax) and self.vmin < self.vmax):
+            raise ValueError("critic.vmin and critic.vmax must be finite, with vmin < vmax")
+        if self.sigma is not None and (not math.isfinite(self.sigma) or self.sigma <= 0):
+            raise ValueError("critic.sigma must be positive and finite or null")
         for name in ("learning_rate", "beta1", "beta2", "eps", "weight_decay", "grad_clip_norm", "value_clip"):
             value = getattr(self, name)
             if name == "value_clip" and value is None:
