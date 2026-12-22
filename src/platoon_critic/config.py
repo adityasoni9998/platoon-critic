@@ -63,6 +63,8 @@ class CriticConfig:
     vmin: float = -0.1
     vmax: float = 1.1
     sigma: float | None = None
+    # PAC's weight on the critic's pre-update predictions when smoothing BCE targets.
+    proximal_beta: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.url:
@@ -70,6 +72,10 @@ class CriticConfig:
         _check_choice("critic.loss", self.loss, ("mse", "bce", "hl_gauss"))
         if self.loss != "mse" and self.value_clip is not None:
             raise ValueError(f"critic.loss={self.loss} requires critic.value_clip: null")
+        if not math.isfinite(self.proximal_beta) or self.proximal_beta < 0:
+            raise ValueError("critic.proximal_beta must be finite and nonnegative")
+        if self.proximal_beta > 0 and self.loss != "bce":
+            raise ValueError("critic.proximal_beta requires critic.loss: bce")
         if not (math.isfinite(self.vmin) and math.isfinite(self.vmax) and self.vmin < self.vmax):
             raise ValueError("critic.vmin and critic.vmax must be finite, with vmin < vmax")
         if self.sigma is not None and (not math.isfinite(self.sigma) or self.sigma <= 0):

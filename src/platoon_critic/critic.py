@@ -64,6 +64,16 @@ class CriticRow:
     returns: NDArray[np.float32]
     critic_mask: NDArray[np.bool_]
 
+    def training_targets(self, beta: float) -> NDArray[np.float32]:
+        """PAC smooths BCE targets once per round. Keep the original returns for metrics."""
+        if beta == 0:
+            return self.returns
+        # Check before smoothing, which could hide an out-of-range return from the server.
+        if not np.all((self.returns >= 0) & (self.returns <= 1)):
+            raise ValueError("PAC requires BCE returns in [0, 1]")
+        weight = 1 / (1 + beta)
+        return weight * self.returns + (1 - weight) * self.old_values
+
 
 class Critic(Protocol):
     """What the PPO hook and the batch transform use of a critic: :class:`TinkerCritic`, or a test's stand-in."""
@@ -161,7 +171,7 @@ class TinkerCritic:
                     loss_fn_inputs={
                         "target_tokens": row.datum.loss_fn_inputs["target_tokens"],
                         **({} if clip is None else {"values": TensorData.from_numpy(row.old_values)}),
-                        "returns": TensorData.from_numpy(row.returns),
+                        "returns": TensorData.from_numpy(row.training_targets(config.proximal_beta)),
                         "weights": TensorData.from_numpy(row.critic_mask.astype(np.float32) * scale),
                     },
                 )

@@ -71,6 +71,7 @@ The hook's options:
 | `critic.learning_rate`, `beta1`, `beta2`, `eps`, `weight_decay`, `grad_clip_norm` | float | `5e-6`, `0.9`, `0.95`, `1e-8`, `0.017`, `1.0` | Adam's settings for the critic's optimizer steps |
 | `critic.num_minibatches`, `critic.epochs` | int | `4`, `1` | The critic's optimizer steps on each step's batch: `num_minibatches × epochs` |
 | `critic.loss` | `mse`, `bce` or `hl_gauss` | `mse` | BCE requires returns in [0, 1]. Set `critic.value_clip` to `null` for either classification loss. |
+| `critic.proximal_beta` | nonnegative float | `0.0` | [PAC](#pac-critic) weight on pre-update probabilities. Positive values require BCE. |
 | `critic.vmin`, `critic.vmax` | floats | `-0.1`, `1.1` | Outer edges of the HL-Gauss bins. The interval must cover all weighted returns. |
 | `critic.sigma` | positive float or `null` | `null` | Gaussian standard deviation. With `null`, Miles uses 0.75 times the bin width. |
 | `critic.value_clip` | float \| None | `0.2` | PPO's value clipping around the values used to compute advantages. Set to `null` to disable clipping. |
@@ -179,6 +180,31 @@ prefix. The client selects the loss on both scoring and training calls. Use the 
 loading a checkpoint because the two losses share the same scalar head but interpret its output differently.
 For offline training, set these options under `ppo.critic`. For online PPO, use the hook's `critic` options.
 
+### PAC critic
+
+[Proximal Actor-Critic](https://arxiv.org/pdf/2612.10857#page=4) smooths each BCE training target to
+`(return + proximal_beta * old_value) / (1 + proximal_beta)`. Online PPO reuses the probabilities from
+the forward pass for GAE. For binary terminal rewards, merge these settings into the PPO hook's options.
+
+```yaml
+critic:
+  loss: bce
+  value_clip: null
+  proximal_beta: 3.0
+  num_minibatches: 1
+  epochs: 2
+gamma: 1.0
+actor_lambda: 0.9
+critic_lambda: 1.0
+value_granularity: token
+whitening: token
+```
+
+Both updates use the same targets. On the first update, when predictions equal the old values, smoothing
+only rescales the BCE gradient. The second update pulls predictions toward the original probabilities.
+Only training BCE uses smoothed targets. Actor advantages, MSE, explained variance and validation BCE
+use the original rewards or returns.
+
 ### HL-Gauss critic
 
 Start the Miles critic server with `--tinker-critic-num-bins 101`. For offline training, add the following
@@ -262,8 +288,9 @@ Keep `TINKER_API_KEY` and `WANDB_API_KEY` in environment variables. Keys embedde
 the saved run config and can also be logged to W&B.
 
 **A step** trains the critic on `batch_size` trajectories as a PPO run's step does, with `num_minibatches` x `epochs`
-optimizer steps. There are no earlier values to clip around, so set `value_clip: null`: under `critic_lambda` 1, the
-step then needs no forward of the critic's first.
+optimizer steps. With `critic_lambda: 1.0`, `value_clip: null` and `proximal_beta: 0.0`, training skips the separate
+forward pass. To experiment with PAC offline, set `ppo.critic.proximal_beta` above zero with BCE. This adds one
+forward pass per batch to obtain the old probabilities, shared across all critic epochs.
 
 **The metrics** of a step are logged under `train/ppo/`, with the [names](#metrics) they have in a PPO run:
 `explained_variance`, `old_values_*`, `returns_*`, `critic_value_loss`, `critic_optim_*`, `trajectories`, `turns`.

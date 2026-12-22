@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import CRITIC_URL, FakeCritic
+from helpers import CRITIC_URL, FakeCritic, datum
 from helpers import config as ppo_config
 from platoon.testing import toy_tokenizer
 from platoon.utils.config import ConfigError, resolve_config
@@ -237,6 +237,13 @@ async def test_lambda_below_1_asks_for_the_batch_s_values_first(tmp_path):
     assert critic.forwards == 2
 
 
+@pytest.mark.parametrize("beta, forwards", [(0.0, 0), (3.0, 1)])
+async def test_offline_bce_scores_the_batch_first_only_for_pac_at_lambda_one(tmp_path, beta, forwards):
+    config = settings(tmp_path, {"critic": {**CRITIC, "loss": "bce", "proximal_beta": beta, "epochs": 2}})
+    critic, _ = await run(config, [rollout(1), rollout(2)])
+    assert critic.forwards == forwards
+
+
 def test_every_rollout_of_the_validation_paths_is_validated_on(tmp_path, monkeypatch):
     found = {"a": [rollout(1), rollout(2)], "b": [rollout(3, task="task1")], "c": [rollout(4)]}
     monkeypatch.setattr(train, "find_rollouts", lambda paths, key: (sum((found[path] for path in paths), []), {}))
@@ -317,6 +324,32 @@ async def test_classification_returns_scalar_values_and_logs_mse_over_trained_po
     assert set(client.sent[0][0][0].loss_fn_inputs) == {"target_tokens"}
     assert "values" not in client.sent[1][0][0].loss_fn_inputs
     assert metrics[loss] == 0.5 and metrics["value_loss"] == 0.75**2
+
+
+async def test_pac_reuses_targets_across_epochs_and_measures_mse_against_original_returns():
+    client = Client()
+    critic = TinkerCritic(CriticConfig(**CRITIC, loss="bce", proximal_beta=3, epochs=2), client)
+    row = CriticRow(datum([1, 1]), np.float32([0.4, 0.4]), np.float32([0, 1]), np.ones(2, bool))
+    metrics, _ = await critic.train([row])
+    assert len(client.sent) == metrics["optimizer_steps"] == 2
+    for [sent], options in client.sent:
+        assert options == {"critic_loss": "bce"}
+        assert "values" not in sent.loss_fn_inputs
+        np.testing.assert_allclose(sent.loss_fn_inputs["returns"].to_numpy(), [0.3, 0.55])
+    np.testing.assert_array_equal(row.returns, [0, 1])
+    assert metrics["value_loss"] == (0.25**2 + 0.75**2) / 2
+
+
+def test_pac_cannot_smooth_an_invalid_return_into_range():
+    row = CriticRow(datum([1]), np.float32([0.5]), np.float32([1.5]), np.ones(1, bool))
+    with pytest.raises(ValueError, match="BCE returns"):
+        row.training_targets(3)
+
+
+@pytest.mark.parametrize("loss,beta", [("mse", 3), ("hl_gauss", 3), ("bce", -1), ("bce", np.inf), ("bce", np.nan)])
+def test_invalid_proximal_beta(loss, beta):
+    with pytest.raises(ValueError, match="critic.proximal_beta"):
+        CriticConfig(**CRITIC, loss=loss, proximal_beta=beta)
 
 
 @pytest.mark.parametrize("loss", ["bce", "hl_gauss"])

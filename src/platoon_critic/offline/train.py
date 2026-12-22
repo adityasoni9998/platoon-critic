@@ -4,8 +4,8 @@ on each, and validation.
 The rollouts are found once (:mod:`~platoon_critic.offline.harbor`) and trained on in a seeded order, a new one for each
 epoch (platoon's ``DatasetCursor``, the sft trainer's).  A step takes the next ``batch_size`` of them, an epoch's last
 step what is left, and processes of their own read and render them; those that cannot be trained on are left out of the
-step.  The critic's forward over the batch comes first when the round needs its values: under lambda below 1, or to clip
-around (:func:`needs_values`).
+step. The critic first scores the batch when lambda is below 1, value clipping is enabled, or PAC needs the
+pre-update probabilities (:func:`needs_values`).
 
 A step's metrics are logged under ``train/ppo/``, with the names a PPO run's have there: ``explained_variance``,
 ``old_values_*`` and ``returns_*`` (:mod:`platoon_critic.gae`), of the values from before the step's update, and the
@@ -162,7 +162,8 @@ def run_directory(config: TrainCriticConfig) -> Path:
 def needs_values(config: TrainCriticConfig) -> bool:
     """Whether a round needs the critic's values of its batch first (the module's docstring)."""
 
-    return config.ppo.critic_lambda < 1 or config.ppo.critic.value_clip is not None
+    critic = config.ppo.critic
+    return config.ppo.critic_lambda < 1 or critic.value_clip is not None or critic.proximal_beta > 0
 
 
 async def forward_values(critic: Critic, trajectories: list[CriticTrajectory], config: TrainCriticConfig) -> None:
