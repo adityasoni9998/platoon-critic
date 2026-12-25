@@ -125,6 +125,9 @@ class TinkerCritic:
         self.loss_options: dict[str, float | str] | None = None
         if config.loss == "bce":
             self.loss_options = {"critic_loss": "bce"}
+            if config.prediction_token_ids is not None:
+                negative, positive = config.prediction_token_ids
+                self.loss_options.update(negative_token_id=negative, positive_token_id=positive)
         elif config.loss == "hl_gauss":
             self.loss_options = {"critic_loss": "hl_gauss", "vmin": config.vmin, "vmax": config.vmax}
             if config.sigma is not None:

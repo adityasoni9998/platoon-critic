@@ -65,6 +65,8 @@ class CriticConfig:
     sigma: float | None = None
     # PAC's weight on the critic's pre-update predictions when smoothing BCE targets.
     proximal_beta: float = 0.0
+    # Ordered [negative, positive] LM vocabulary rows. None uses the separate value head.
+    prediction_token_ids: list[int] | None = None
 
     def __post_init__(self) -> None:
         if not self.url:
@@ -72,6 +74,17 @@ class CriticConfig:
         _check_choice("critic.loss", self.loss, ("mse", "bce", "hl_gauss"))
         if self.loss != "mse" and self.value_clip is not None:
             raise ValueError(f"critic.loss={self.loss} requires critic.value_clip: null")
+        ids = self.prediction_token_ids
+        if ids is not None:
+            if self.loss != "bce":
+                raise ValueError("critic.prediction_token_ids requires critic.loss: bce")
+            if (
+                not isinstance(ids, list)
+                or len(ids) != 2
+                or any(type(i) is not int or i < 0 for i in ids)
+                or ids[0] == ids[1]
+            ):
+                raise ValueError("critic.prediction_token_ids requires two distinct nonnegative integers")
         if not math.isfinite(self.proximal_beta) or self.proximal_beta < 0:
             raise ValueError("critic.proximal_beta must be finite and nonnegative")
         if self.proximal_beta > 0 and self.loss != "bce":

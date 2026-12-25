@@ -71,6 +71,7 @@ The hook's options:
 | `critic.learning_rate`, `beta1`, `beta2`, `eps`, `weight_decay`, `grad_clip_norm` | float | `5e-6`, `0.9`, `0.95`, `1e-8`, `0.017`, `1.0` | Adam's settings for the critic's optimizer steps |
 | `critic.num_minibatches`, `critic.epochs` | int | `4`, `1` | The critic's optimizer steps on each step's batch: `num_minibatches × epochs` |
 | `critic.loss` | `mse`, `bce` or `hl_gauss` | `mse` | BCE requires returns in [0, 1]. Set `critic.value_clip` to `null` for either classification loss. |
+| `critic.prediction_token_ids` | list of two integers or `null` | `null` | For LM-head BCE, the negative and positive token IDs, in that order. Leave unset for the usual value head. |
 | `critic.proximal_beta` | nonnegative float | `0.0` | [PAC](#pac-critic) weight on pre-update probabilities. Positive values require BCE. |
 | `critic.vmin`, `critic.vmax` | floats | `-0.1`, `1.1` | Outer edges of the HL-Gauss bins. The interval must cover all weighted returns. |
 | `critic.sigma` | positive float or `null` | `null` | Gaussian standard deviation. With `null`, Miles uses 0.75 times the bin width. |
@@ -179,6 +180,28 @@ For a binary terminal reward and `gamma: 1.0`, a BCE critic estimates the probab
 prefix. The client selects the loss on both scoring and training calls. Use the same `critic.loss` when
 loading a checkpoint because the two losses share the same scalar head but interpret its output differently.
 For offline training, set these options under `ppo.critic`. For online PPO, use the hook's `critic` options.
+
+### BCE with the pretrained LM head
+
+Start a full-training Miles critic with `--tinker-critic-head lm` and tensor parallel size 1.
+Merge this fragment into the offline config. For online PPO use the same `critic` settings in the hook.
+
+```yaml
+ppo:
+  critic:
+    loss: bce
+    value_clip: null
+    prediction_token_ids: [15, 16]  # "0" and "1" for Qwen3.5-4B and 9B
+```
+
+Check the IDs with the critic's tokenizer, encoding each label without special tokens. Keep their
+order fixed across scoring, training and resume. The critic predicts `sigmoid(logit_1 - logit_0)`
+at the existing value positions. It never inserts or samples label tokens. Both heads support
+soft targets and PAC. To use a separate scalar head, omit both the server flag and the IDs.
+
+Offline, choose `ppo.value_granularity` (`token` or `turn`) independently of the head. Set
+`critic_pretrain.privileged_info` to a provider for an optional instruction or reference in the
+first user message. This adds the text once per trajectory, even for token-level values.
 
 ### PAC critic
 

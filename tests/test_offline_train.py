@@ -305,6 +305,7 @@ async def test_without_value_clipping_no_old_values_are_sent(clip):
     "loss,options",
     [
         ("bce", {}),
+        ("bce", {"negative_token_id": 15, "positive_token_id": 16}),
         ("hl_gauss", {"vmin": -0.1, "vmax": 1.1}),
         ("hl_gauss", {"vmin": -2.0, "vmax": 2.0, "sigma": 0.1}),
     ],
@@ -316,6 +317,8 @@ async def test_classification_returns_scalar_values_and_logs_mse_over_trained_po
     row = CriticRow(datum, np.zeros(2, np.float32), np.float32([0, 1]), np.array([False, True]))
     client = Client()
     overrides = options if "sigma" in options else {}
+    if "negative_token_id" in options:
+        overrides = {"prediction_token_ids": [15, 16]}
     critic = TinkerCritic(CriticConfig(**CRITIC, loss=loss, **overrides), client)
     [scores] = await critic.forward([datum])
     metrics, [values] = await critic.train([row])
@@ -324,6 +327,18 @@ async def test_classification_returns_scalar_values_and_logs_mse_over_trained_po
     assert set(client.sent[0][0][0].loss_fn_inputs) == {"target_tokens"}
     assert "values" not in client.sent[1][0][0].loss_fn_inputs
     assert metrics[loss] == 0.5 and metrics["value_loss"] == 0.75**2
+
+
+@pytest.mark.parametrize("ids", [[], [0], [1, 2, 3], [1, 1], [-1, 0], [True, 2], [0.5, 2], "01"])
+def test_invalid_prediction_token_ids(ids):
+    with pytest.raises(ValueError, match="prediction_token_ids"):
+        CriticConfig(**CRITIC, loss="bce", prediction_token_ids=ids)
+
+
+@pytest.mark.parametrize("loss", ["mse", "hl_gauss"])
+def test_prediction_token_ids_require_bce(loss):
+    with pytest.raises(ValueError, match="requires critic.loss: bce"):
+        CriticConfig(**CRITIC, loss=loss, prediction_token_ids=[0, 1])
 
 
 async def test_pac_reuses_targets_across_epochs_and_measures_mse_against_original_returns():
